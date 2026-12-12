@@ -70,98 +70,42 @@ Keep in mind that you'll need to change the [environment variables](#environment
 
 ### Docker Compose
 
-This repository includes an example [compose.yaml](/compose.yaml) file you can use to set up your server.
+Use [compose.yaml](compose.yaml) to run Palworld and the Palmap collector.
+Choose how to configure the `palworld` service and replace both example
+passwords before starting.
 
-```yml
-services:
-   palworld:
-      image: thijsvanloef/palworld-server-docker:latest
-      restart: unless-stopped
-      container_name: palworld-server
-      stop_grace_period: 30s # Set to however long you are willing to wait for the container to gracefully stop
-      ports:
-        - 8211:8211/udp
-        - 27015:27015/udp
-      environment:
-         PUID: 1000
-         PGID: 1000
-         PORT: 8211 # Optional but recommended
-         PLAYERS: 16 # Optional but recommended
-         SERVER_PASSWORD: "worldofpals" # Optional but recommended
-         REST_API_ENABLED: true
-         REST_API_PORT: 8212
-         TZ: "UTC"
-         ADMIN_PASSWORD: "adminPasswordHere"
-         COMMUNITY: false  # Enable this if you want your server to show up in the community servers tab, USE WITH SERVER_PASSWORD!
-         SERVER_NAME: "palworld-server-docker by Thijs van Loef"
-         SERVER_DESCRIPTION: "palworld-server-docker by Thijs van Loef"
-         CROSSPLAY_PLATFORMS: "(Steam,Xbox,PS5,Mac)"
-      volumes:
-         - ./palworld:/palworld/
+* **Inline** — Edit the `environment` block in a private copy of the file.
+* **Environment file** — Copy [.env.example](.env.example) to `.env`, edit the
+  [server settings](#environment-variables), and replace the entire `environment`
+  block under `palworld` with `env_file: [.env]`. Leave `palmap-collector` unchanged.
 
-   palmap-collector:
-      image: ghcr.io/baileymillerssi/pal-map-collector:sha-20ba6586eaada8f7e17ef9ee799677964e66c01d@sha256:895436dea0628837d1a6a5ff68b320e4dd263fabfe8a3276f997aa2fe7ef1fda
-      restart: unless-stopped
-      depends_on:
-        - palworld
-      env_file:
-        - .env.palmap
-```
+Keep `REST_API_ENABLED` set to `true` and `REST_API_PORT` set to `8212`.
+For full collector coverage, set `ENABLE_GAMEDATA_API` and
+`SHOW_PLAYER_LIST` to `true` on the server before startup.
 
 ### Palmap collector sidecar
 
-This fork's Compose example includes the outbound-only Palmap collector pinned
-to a multi-architecture image digest that supports both x64 and ARM64 hosts.
-The collector reaches Palworld at `http://palworld:8212` over the private
-Compose network; neither the Palworld REST API nor the collector publishes a
-host port.
+The outbound-only collector uses a pinned image digest for x64 and ARM64.
+It reaches Palworld at `http://palworld:8212` on the private Compose network.
+Do not publish the REST API or collector ports to the host.
 
-Before starting the stack:
+1. Copy [.env.palmap.example](.env.palmap.example) to `.env.palmap` alongside
+   `compose.yaml`. Git ignores both `.env.palmap` and `.env`. Never commit secrets.
+2. Set `PalworldApi__Admin__Password` to the Palworld `ADMIN_PASSWORD`.
+3. Set `PalmapIngest__ClientId` and `PalmapIngest__ClientSecret` to the one-time
+   pair from Palmap Admin. Use the **Server/Client ID** for the client ID.
+   The internal server UUID will not work.
+4. Set `PalmapIngest__PrivacyKey` to a unique Base64-encoded 32-byte key.
 
-1. Copy `.env.palmap.example` to `.env.palmap`. The destination is ignored by
-   Git.
-2. Set `PalworldApi__Admin__Password` to the same value as the Palworld
-   container's `ADMIN_PASSWORD`.
-3. Replace `PalmapIngest__ClientId` and `PalmapIngest__ClientSecret` with the
-   one-time pair issued by Palmap Admin. The client ID is the value labeled
-   Server/Client ID; it is not the internal server UUID.
-4. Replace `PalmapIngest__PrivacyKey` with a unique Base64-encoded 32-byte key.
+Use plain HTTP only on a trusted development LAN. In `.env.palmap`,
+adjust the host and port in `PalmapIngest__Endpoint`. The collector
+uses `DOTNET_ENVIRONMENT=Development` and `PalmapIngest__AllowInsecureHttp=true`.
+Run the Palmap AppHost in Development with `allow-insecure-collector-ingest=true`
+and allow LAN access to its TCP port (`5080` in the example).
+Outside that setup, use HTTPS and remove both insecure flags.
 
-The example sends snapshots to
-`http://192.168.1.6:5080/api/ingest/v1/snapshots`. Because that endpoint uses
-plain HTTP, the collector explicitly runs in Development with insecure HTTP
-enabled. The Palmap AppHost must also run in Development with
-`allow-insecure-collector-ingest=true`, and the Aspire machine's firewall must
-allow LAN TCP traffic to port `5080`. Use HTTPS and remove both insecure flags
-outside this local LAN setup.
-
-As an alternative, you can copy the [.env.example](.env.example) file to a new file called **.env** file.
-Modify it to your needs, check out the [environment variables](#environment-variables) section to check the correct
-values. Modify your [compose.yaml](compose.yaml) to this:
-
-```yml
-services:
-   palworld:
-      image: thijsvanloef/palworld-server-docker:latest
-      restart: unless-stopped
-      container_name: palworld-server
-      stop_grace_period: 30s # Set to however long you are willing to wait for the container to gracefully stop
-      ports:
-        - 8211:8211/udp
-        - 27015:27015/udp
-      env_file:
-         -  .env
-      volumes:
-         - ./palworld:/palworld/
-
-   palmap-collector:
-      image: ghcr.io/baileymillerssi/pal-map-collector:sha-20ba6586eaada8f7e17ef9ee799677964e66c01d@sha256:895436dea0628837d1a6a5ff68b320e4dd263fabfe8a3276f997aa2fe7ef1fda
-      restart: unless-stopped
-      depends_on:
-        - palworld
-      env_file:
-        - .env.palmap
-```
+Run `docker compose config --quiet` to validate the configuration without
+printing credentials, then start both services with `docker compose up -d`.
 
 ### Docker Run
 
